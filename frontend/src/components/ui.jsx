@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { badgeClass } from '../util';
+import { Icon } from './icons';
 
 export const Badge = ({ v, children }) => (v || children ? <span className={`badge ${badgeClass(v ?? children)}`}>{children ?? v}</span> : null);
-export const Spinner = ({ label = 'Loading…' }) => <div className="empty" role="status">{label}</div>;
+export const Spinner = ({ label = 'Loading…' }) => <div className="empty loading" role="status"><span className="spin" aria-hidden />{label}</div>;
+export const Empty = ({ icon = 'inbox', children }) => <div className="empty"><Icon name={icon} size={26} className="empty-ico" /><div>{children}</div></div>;
 export const Alert = ({ kind = 'info', children }) => <div className={`alert ${kind}`} role={kind === 'bad' ? 'alert' : 'status'}>{children}</div>;
 
 export function ErrorBox({ error }) {
@@ -30,7 +32,7 @@ export function Modal({ title, onClose, children, footer, size = '' }) {
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}>
       <div className={`modal ${size}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
-        <div className="modal-h"><h2>{title}</h2><button className="btn ghost sm" aria-label="Close" onClick={onClose}>✕</button></div>
+        <div className="modal-h"><h2>{title}</h2><button className="btn ghost sm" aria-label="Close" onClick={onClose}><Icon name="x" size={18} /></button></div>
         <div className="modal-b">{children}</div>
         {footer && <div className="modal-f">{footer}</div>}
       </div>

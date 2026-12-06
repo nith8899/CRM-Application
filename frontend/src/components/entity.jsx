@@ -5,6 +5,10 @@ import { useAuth, useMeta, useToast, loadMeta } from '../state';
 import { fmtDate, fmtDateTime, fmtMoney, fmtPct } from '../util';
 import { Alert, Badge, ErrorBox, Modal, Spinner, useDebounced } from './ui';
 import { FieldInput } from './fields';
+import { Icon } from './icons';
+
+// cells that read badly when wrapped: record numbers, people, dates, amounts, status pills
+const cellClass = (f) => [['money', 'int', 'decimal', 'pct'].includes(f.type) && 'num', (f.name === 'number' || /_no$|_number$|^code$/.test(f.name)) && 'nowrap mono-id', (['date', 'datetime', 'money', 'select'].includes(f.type) || (f.type === 'ref' && f.ref === 'users')) && 'nowrap'].filter(Boolean).join(' ');
 
 // ------------------------------------------------------------------ value rendering
 export function renderValue(f, row, meta) {
@@ -18,7 +22,7 @@ export function renderValue(f, row, meta) {
     case 'pct': return <span className="mono">{fmtPct(v)}</span>;
     case 'date': return fmtDate(v);
     case 'datetime': return fmtDateTime(v);
-    case 'bool': return v ? '✓' : '—';
+    case 'bool': return v ? <Icon name="check" size={16} label="Yes" className="ok-ico" /> : <span className="muted">—</span>;
     case 'json': return <span className="muted small">{Array.isArray(v) ? `${v.length} item(s)` : '{…}'}</span>;
     case 'select': { const lbl = (f.picklist && meta?.labels?.[`${f.picklist}:${v}`]) || v; return f.name === 'status' || /status|stage|priority|outcome/.test(f.name) ? <Badge v={v}>{lbl}</Badge> : lbl; }
     case 'url': return <a href={v} target="_blank" rel="noreferrer">{v}</a>;
@@ -72,22 +76,22 @@ export function EntityTable({ entity, filters = {}, columns, embedded, onNew, re
           {extraActions}
           {meta.perms.X && !embedded && <button className="btn sm" onClick={() => openAuthed(`/e/${entity}/export.csv`, `${entity}.csv`).catch((e) => toast(e.message, 'error'))}>Export CSV</button>}
           {meta.perms.I && !meta.system && !embedded && <button className="btn sm" onClick={() => setShowImport(true)}>Import</button>}
-          {onNew && meta.perms.C && !meta.system && <button className="btn primary sm" onClick={onNew}>+ New {meta.label.toLowerCase()}</button>}
+          {onNew && meta.perms.C && !meta.system && <button className="btn primary sm" onClick={onNew}><Icon name="plus" size={15} />New {meta.label.toLowerCase()}</button>}
         </div>
       )}
       <ErrorBox error={err} />
       <div className="table-wrap">
         <table className="t">
-          <thead><tr>{cols.map((f) => <th key={f.name} className={`sortable ${['money', 'int', 'decimal', 'pct'].includes(f.type) ? 'num' : ''}`} onClick={() => setSort(sort && sort.name === f.name ? { name: f.name, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { name: f.name, dir: 'asc' })} aria-sort={sort && sort.name === f.name ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>{f.label}{sort && sort.name === f.name ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>)}</tr></thead>
+          <thead><tr>{cols.map((f) => <th key={f.name} className={`sortable ${['money', 'int', 'decimal', 'pct'].includes(f.type) ? 'num' : ''}`} onClick={() => setSort(sort && sort.name === f.name ? { name: f.name, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { name: f.name, dir: 'asc' })} aria-sort={sort && sort.name === f.name ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><span className="th-in">{f.label}<Icon name={sort && sort.name === f.name ? (sort.dir === 'asc' ? 'chevronUp' : 'chevronDown') : 'sort'} size={13} className={`sort-ico ${sort && sort.name === f.name ? 'on' : ''}`} /></span></th>)}</tr></thead>
           <tbody>
             {data.rows.map((r) => (
               <tr key={r.id} className="click" tabIndex={0} onClick={() => click(r)} onKeyDown={(e) => e.key === 'Enter' && click(r)}>
-                {cols.map((f) => <td key={f.name} className={['money', 'int', 'decimal', 'pct'].includes(f.type) ? 'num' : ''}>{renderValue(f, r, meta)}</td>)}
+                {cols.map((f) => <td key={f.name} className={cellClass(f)}>{renderValue(f, r, meta)}</td>)}
               </tr>
             ))}
           </tbody>
         </table>
-        {!loading && data.rows.length === 0 && <div className="empty">No {meta.plural.toLowerCase()} found.</div>}
+        {!loading && data.rows.length === 0 && <div className="empty"><Icon name="search" size={26} className="empty-ico" /><div>No {meta.plural.toLowerCase()} found{q || status ? ' for the current filters' : ''}.</div></div>}
         {loading && data.rows.length === 0 && <Spinner />}
       </div>
       <div className="pager">
