@@ -3,20 +3,36 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth, useMeta, useToast } from '../state';
 import { fmtDate, fmtDateTime, fmtMoney, fmtCompact, today, plusDays } from '../util';
-import { Alert, Badge, Card, Confirm, ErrorBox, KV, Modal, PageHead, Spinner, Tabs } from '../components/ui';
+import { Alert, Badge, Card, Confirm, ErrorBox, KV, MenuButton, Modal, PageHead, Spinner, Tabs, useCrumb } from '../components/ui';
 import { ActionDialog, DocumentsPanel, EntityTable, FormModal, HistoryPanel, SharePanel, renderValue, visibleActions } from '../components/entity';
 import { FieldInput } from '../components/fields';
+import { Icon } from '../components/icons';
+
+// List / Board switch shared by the opportunity list and the pipeline board.
+export function ViewSwitch({ current }) {
+  return (
+    <div className="segmented" role="group" aria-label="View">
+      <Link to="/opportunities" className={current === 'list' ? 'on' : ''} aria-current={current === 'list' ? 'page' : undefined}><Icon name="rows" size={16} />List</Link>
+      <Link to="/pipeline" className={current === 'board' ? 'on' : ''} aria-current={current === 'board' ? 'page' : undefined}><Icon name="board" size={16} />Board</Link>
+    </div>
+  );
+}
 
 // ------------------------------------------------------------------------ list
 export function EntityListPage() {
   const { entity } = useParams();
-  const { meta, error } = useMeta(entity); const nav = useNavigate(); const [show, setShow] = useState(false); const [key, setKey] = useState(0);
+  const { meta, error } = useMeta(entity); const nav = useNavigate(); const [show, setShow] = useState(false); const [total, setTotal] = useState(null);
+  useEffect(() => { setTotal(null); }, [entity]);
   if (error) return <ErrorBox error={error} />; if (!meta) return <Spinner />;
   const quote = entity === 'quotations';
+  const canNew = meta.perms.C && (!meta.system || quote);
   return (
     <>
-      <PageHead title={meta.plural} sub={meta.system && !quote ? 'Records of this type are created by workflows.' : undefined} />
-      <EntityTable entity={entity} refreshKey={key} onNew={meta.perms.C && (!meta.system || quote) ? () => setShow(true) : undefined} />
+      <PageHead title={meta.plural} count={total} sub={meta.system && !quote ? 'Records of this type are created by workflows.' : undefined}>
+        {entity === 'opportunities' && <ViewSwitch current="list" />}
+        {canNew && <button className="btn primary" onClick={() => setShow(true)}><Icon name="plus" size={16} />New {meta.label.toLowerCase()}</button>}
+      </PageHead>
+      <EntityTable key={entity} entity={entity} onTotal={setTotal} />
       {show && (quote ? <CreateQuotationModal onClose={() => setShow(false)} /> : <FormModal entity={entity} onClose={() => setShow(false)} onSaved={(r) => nav(`/${entity}/${r.id}`)} />)}
     </>
   );
@@ -56,13 +72,15 @@ function Detail({ entity, id }) {
   const [rec, setRec] = useState(null); const [err, setErr] = useState(null); const [tab, setTab] = useState('details'); const [edit, setEdit] = useState(false); const [act, setAct] = useState(null); const [del, setDel] = useState(false); const [addChild, setAddChild] = useState(null); const [key, setKey] = useState(0);
   const load = useCallback(() => api.get(`/e/${entity}/${id}`).then((r) => { setRec(r); setErr(null); }).catch(setErr), [entity, id]);
   useEffect(() => { load(); }, [load]);
+  const crumbTitle = rec && meta ? (rec.number || (rec[meta.title] != null && meta.title !== 'id' ? String(rec[meta.title]) : null)) : null;
+  useCrumb(crumbTitle);
   if (me || err) return <ErrorBox error={me || err} />;
   if (!meta || !rec) return <Spinner />;
   const title = rec[meta.title] != null && meta.title !== 'id' ? String(rec[meta.title]) : rec.number || `${meta.label} #${rec.id}`;
   const status = meta.statusField ? rec[meta.statusField] : null;
   const fields = meta.fields.filter((f) => !f.hide && !SKIP.has(f.name) && f.name !== meta.title);
   const children = meta.children || [];
-  const tabs = [{ key: 'details', label: 'Details' }, ...children.map((c) => ({ key: `c:${c.entity}`, label: c.label, count: rec._counts?.[c.entity] })), ...(can('M20', 'V') ? [{ key: 'docs', label: 'Documents' }] : []), { key: 'history', label: 'History' }, ...(meta.perms.H ? [{ key: 'share', label: 'Sharing' }] : [])];
+  const tabs = [{ key: 'details', label: 'Overview' }, ...children.map((c) => ({ key: `c:${c.entity}`, label: c.label, count: rec._counts?.[c.entity] })), ...(can('M20', 'V') ? [{ key: 'docs', label: 'Documents' }] : []), { key: 'history', label: 'History' }, ...(meta.perms.H ? [{ key: 'share', label: 'Sharing' }] : [])];
   if (entity === 'approval_processes') tabs.splice(1, 0, { key: 'rules', label: 'Rules & simulation' });
   if (entity === 'users') tabs.splice(1, 0, { key: 'roles', label: 'Roles & access' });
   if (entity === 'deal_registrations' && rec.conflict_status !== 'None') tabs.splice(1, 0, { key: 'conflicts', label: 'Conflict case' });
@@ -73,37 +91,40 @@ function Detail({ entity, id }) {
   const afterChange = () => { load(); setKey((k) => k + 1); };
   const sections = []; let cur = null;
   for (const f of fields) { const s = f.section || ''; if (!cur || cur.s !== s) { cur = { s, items: [] }; sections.push(cur); } cur.items.push(f); }
+  const canQuote = entity === 'opportunities' && can('M13', 'C') && rec.status === 'Open';
+  // Up to one workflow action is shown as a button; the rest (and Delete) live in "More".
+  const inline = actions.length === 1 && !canQuote ? actions : [];
+  const more = [...actions.filter((a) => !inline.includes(a)).map((a) => ({ label: a.label, onClick: () => setAct(a) })), ...(rec._can?.delete && !meta.system ? ['-', { label: `Delete ${meta.label.toLowerCase()}`, icon: 'trash', danger: true, onClick: () => setDel(true) }] : [])].filter((x, i, arr) => x !== '-' || i > 0);
 
   return (
     <>
-      <PageHead title={<>{title} {status && <Badge v={status} />}</>} sub={<>{rec.number && rec.number !== title ? <span className="mono">{rec.number} · </span> : null}{meta.label}{rec.owner_id__label ? <> · Owner: <Link to={`/users/${rec.owner_id}`}>{rec.owner_id__label}</Link></> : null}{rec._lock?.locked === true ? <> · <Badge v="Blocked">🔒 {rec._lock.message}</Badge></> : null}</>}>
-        {actions.map((a) => <button key={a.key} className="btn" onClick={() => setAct(a)}>{a.label}</button>)}
-        {rec._can?.edit && <button className="btn" onClick={() => setEdit(true)}>Edit</button>}
-        {entity === 'opportunities' && can('M13', 'C') && rec.status === 'Open' && <button className="btn primary" onClick={() => setAddChild({ entity: 'quotations', quote: true })}>+ Quotation</button>}
-        {rec._can?.delete && !meta.system && <button className="btn danger" onClick={() => setDel(true)}>Delete</button>}
+      <PageHead title={<>{title} {status && <Badge v={status} />}</>} sub={<>{meta.label}{rec.number && rec.number !== title ? <> · <span className="mono">{rec.number}</span></> : null}{rec.owner_id__label ? <> · Owner <Link to={`/users/${rec.owner_id}`}>{rec.owner_id__label}</Link></> : null}{rec._lock?.locked === true ? <> · <Badge v="Blocked"><Icon name="lock" size={12} />{rec._lock.message}</Badge></> : null}</>}>
+        <div className="row wrap action-bar">
+          {rec._can?.edit && <button className="btn secondary" type="button" onClick={() => setEdit(true)}><Icon name="edit" size={16} />Edit</button>}
+          {canQuote && <button className="btn secondary" type="button" onClick={() => setAddChild({ entity: 'quotations', quote: true })}><Icon name="plus" size={16} />New quotation</button>}
+          {inline.map((a) => <button key={a.key} className="btn secondary" type="button" onClick={() => setAct(a)}>{a.label}</button>)}
+          {more.length > 0 && <MenuButton label="More" items={more} />}
+        </div>
       </PageHead>
 
       {entity === 'opportunities' && <OpportunityPanel rec={rec} reload={afterChange} />}
       {entity === 'leads' && rec.status !== 'Converted' && rec.status !== 'Disqualified' && <Alert kind="info">Lead score <b>{rec.score}</b>/100. Qualify the lead against BANT-T criteria, then convert it to an account, contact and opportunity.</Alert>}
       {entity === 'leads' && rec.status === 'Converted' && <Alert kind="good">Converted → {rec.converted_account_id && <Link to={`/accounts/${rec.converted_account_id}`}>Account</Link>} {rec.converted_opportunity_id && <>· <Link to={`/opportunities/${rec.converted_opportunity_id}`}>Opportunity</Link></>}. Converted leads are read-only.</Alert>}
-      <div style={{ height: 12 }} />
+      <div style={{ height: 16 }} />
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
 
       {tab === 'details' && (
         <div className="stack">
-          <Card>
-            {sections.map((s, i) => (
-              <div key={i} style={{ marginBottom: 18 }}>
-                {s.s && <h3 style={{ marginBottom: 8 }}>{s.s}</h3>}
-                <div className="kv">{s.items.map((f) => <div key={f.name} className={['longtext', 'json'].includes(f.type) ? 'full' : ''}><div className="k">{f.label}</div><div className="v">{renderValue(f, rec, meta)}</div></div>)}</div>
-              </div>
-            ))}
-            <div className="muted small">Created {fmtDateTime(rec.created_at)} · Modified {fmtDateTime(rec.modified_at)} · v{rec.version}</div>
-          </Card>
+          {sections.map((s, i) => (
+            <Card key={i} title={s.s || 'Details'}>
+              <dl className="kv">{s.items.map((f) => <div key={f.name} className={['longtext', 'json'].includes(f.type) ? 'full' : ''}><dt className="k">{f.label}</dt><dd className="v">{renderValue(f, rec, meta)}</dd></div>)}</dl>
+            </Card>
+          ))}
           {entity === 'accounts' && rec._360 && <Account360 rec={rec} />}
           {entity === 'partners' && rec._performance && <Card title="Partner performance"><div className="grid g3"><div><div className="muted small">Opportunities</div><b style={{ fontSize: 20 }}>{rec._performance.opportunities}</b></div><div><div className="muted small">Won value</div><b style={{ fontSize: 20 }}>{fmtMoney(rec._performance.won)}</b></div><div><div className="muted small">Open pipeline</div><b style={{ fontSize: 20 }}>{fmtMoney(rec._performance.open_pipeline)}</b></div></div></Card>}
           {entity === 'events' && rec._roi && <EventPanel rec={rec} reload={afterChange} />}
-          {entity === 'contracts' && <Alert kind="info">Renewal opportunities are created automatically {` `}when the contract is within the renewal lead window, or manually from the renewal record.</Alert>}
+          {entity === 'contracts' && <Alert kind="info">Renewal opportunities are created automatically when the contract is within the renewal lead window, or manually from the renewal record.</Alert>}
+          <div className="muted small">Created {fmtDateTime(rec.created_at)} · Modified {fmtDateTime(rec.modified_at)} · Version {rec.version}</div>
         </div>
       )}
       {tab === 'rules' && <RulesEditor rec={rec} reload={load} />}
@@ -111,9 +132,9 @@ function Detail({ entity, id }) {
       {tab === 'conflicts' && <Conflicts rec={rec} />}
       {tab === 'avail' && <Availability rec={rec} />}
       {childTab && <EntityTable entity={childTab.entity} filters={{ [childTab.fk]: id }} embedded refreshKey={key} onNew={() => setAddChild(childTab)} />}
-      {tab === 'docs' && <Card><DocumentsPanel entity={entity} recordId={id} canUpload={can('M20', 'C')} /></Card>}
-      {tab === 'history' && <Card><HistoryPanel entity={entity} recordId={id} /></Card>}
-      {tab === 'share' && <Card><SharePanel entity={entity} recordId={id} /></Card>}
+      {tab === 'docs' && <Card title="Documents"><DocumentsPanel entity={entity} recordId={id} canUpload={can('M20', 'C')} /></Card>}
+      {tab === 'history' && <Card title="Change history"><HistoryPanel entity={entity} recordId={id} /></Card>}
+      {tab === 'share' && <Card title="Sharing"><SharePanel entity={entity} recordId={id} /></Card>}
 
       {edit && <FormModal entity={entity} record={rec} onClose={() => setEdit(false)} onSaved={afterChange} />}
       {act && <ActionDialog entity={entity} recordId={id} action={act} onClose={() => setAct(null)} onDone={(r) => { if (r && r.opportunity_id && act.key === 'create_opportunity') nav(`/opportunities/${r.opportunity_id}`); else if (act.key === 'convert' && r?.opportunity_id) nav(`/opportunities/${r.opportunity_id}`); else if (act.key === 'new_version' && r?.id) nav(`/${entity}/${r.id}`); else afterChange(); }} />}
@@ -125,46 +146,60 @@ function Detail({ entity, id }) {
 
 // ------------------------------------------------------------- opportunity panel
 function OpportunityPanel({ rec, reload }) {
-  const { can, hasRole } = useAuth(); const toast = useToast();
+  const { can } = useAuth(); const toast = useToast();
   const [dlg, setDlg] = useState(null); const [act, setAct] = useState(null); const [ai, setAi] = useState(null); const [aiBusy, setAiBusy] = useState(false);
   const stages = rec._stages || []; const idx = stages.findIndex((s) => s.code === rec.stage);
   const open = rec.status === 'Open'; const mgr = rec._is_manager;
   const next = (rec._next || []).map((c) => stages.find((s) => s.code === c)).filter(Boolean);
-  const fwd = next.filter((s) => !['S12', 'S13'].includes(s.code));
+  const moves = next.filter((s) => !['S11', 'S12', 'S13'].includes(s.code));
+  // One primary "next stage" button (the nearest stage ahead); any other allowed jumps go into More.
+  const ahead = moves.filter((s) => stages.indexOf(s) > idx).sort((a, b) => stages.indexOf(a) - stages.indexOf(b));
+  const primary = ahead[0] || null;
   const flags = rec.risk_flags || [];
   const runAi = async (kind) => { setAiBusy(true); try { setAi(await api.get(`/ai/opportunity/${rec.id}/${kind}`)); } catch (e) { toast(e.message, 'error'); } finally { setAiBusy(false); } };
+  const prev = open && mgr && idx > 0 ? stages[idx - 1] : null;
+  const jumps = moves.filter((s) => s !== primary && s.code !== prev?.code);
+  const more = [
+    ...(open ? jumps.map((s) => ({ label: `${stages.indexOf(s) > idx ? 'Skip' : 'Move back'} to ${s.name}`, icon: stages.indexOf(s) > idx ? 'arrowRight' : 'arrowLeft', onClick: () => setDlg({ ...s, backwards: stages.indexOf(s) < idx }) })) : []),
+    open && jumps.length > 0 && '-',
+    open && rec.stage === 'S10' && primary && { label: 'Mark won', icon: 'check', onClick: () => setDlg({ code: 'S11', name: 'Closed Won' }) },
+    open && next.some((s) => s.code === 'S13') && { label: 'Put on hold', icon: 'clock', onClick: () => setDlg(next.find((s) => s.code === 'S13')) },
+    open && { label: 'Override probability…', icon: 'percent', onClick: () => setAct({ key: 'set_probability', label: 'Override probability' }) },
+    open && { label: 'Forecast category…', icon: 'trend', onClick: () => setAct({ key: 'set_forecast_category', label: 'Forecast category' }) },
+    open && can('M28', 'U') && '-',
+    open && can('M28', 'U') && { label: 'AI summary', icon: 'sparkle', disabled: aiBusy, onClick: () => runAi('summary') },
+    open && can('M28', 'U') && { label: 'Suggested next actions', icon: 'sparkle', disabled: aiBusy, onClick: () => runAi('next-actions') },
+    open && '-',
+    open && next.some((s) => s.code === 'S12') && { label: 'Mark lost', danger: true, onClick: () => setDlg(next.find((s) => s.code === 'S12')) },
+    open && { label: 'Cancel deal', icon: 'x', danger: true, onClick: () => setAct({ key: 'cancel', label: 'Cancel opportunity', prompt: 'reason' }) },
+  ].filter(Boolean);
   return (
     <div className="stack">
-      <Card>
-        <div className="stages" role="list" aria-label="Pipeline stages">
-          {stages.filter((s) => !['S12', 'S13'].includes(s.code)).map((s, i) => <div key={s.code} role="listitem" className={`stage ${s.code === rec.stage ? 'cur' : (i < idx && s.code !== 'S11') || rec.status === 'Won' ? 'done' : ''}`}><b>{s.code} · {s.probability}%</b>{s.name}</div>)}
+      <section className="card tray">
+        <div className="card-b">
+          <div className="stages" role="list" aria-label="Pipeline stages">
+            {stages.filter((s) => !['S12', 'S13'].includes(s.code)).map((s, i) => <div key={s.code} role="listitem" title={`${s.code} · ${s.name}`} aria-current={s.code === rec.stage ? 'step' : undefined} className={`stage ${s.code === rec.stage ? 'cur' : (i < idx && s.code !== 'S11') || rec.status === 'Won' ? 'done' : ''}`}><b>{s.probability} %</b>{s.name}</div>)}
+          </div>
+          <dl className="summary-strip">
+            <div><dt>Amount</dt><dd><span className="mono">{fmtMoney(rec.amount, rec.currency)}</span></dd></div>
+            <div><dt>Probability</dt><dd>{rec.probability} %{rec.prob_overridden ? <span className="muted small"> (override)</span> : ''}</dd></div>
+            <div><dt>Weighted</dt><dd><span className="mono">{fmtMoney(rec.weighted_amount)}</span></dd></div>
+            <div><dt>Forecast</dt><dd><Badge v={rec.forecast_category} /></dd></div>
+            <div><dt>{rec.status === 'On hold' ? 'Review by' : 'Close date'}</dt><dd>{fmtDate(rec.status === 'On hold' ? rec.review_date : rec.close_date)}</dd></div>
+          </dl>
+          <div className="row wrap action-bar">
+            {open && primary && <button type="button" className="btn primary" onClick={() => setDlg(primary)}><Icon name="arrowRight" size={16} />Move to {primary.name}</button>}
+            {open && !primary && rec.stage === 'S10' && <button type="button" className="btn primary" onClick={() => setDlg({ code: 'S11', name: 'Closed Won' })}><Icon name="check" size={16} />Mark won</button>}
+            {prev && <button type="button" className="btn" onClick={() => setDlg({ code: prev.code, name: prev.name, backwards: true })}>Move to {prev.name}</button>}
+            {rec.status === 'On hold' && <button type="button" className="btn primary" onClick={() => setAct({ key: 'resume', label: 'Resume from hold' })}>Resume</button>}
+            {['Won', 'Lost', 'Cancelled'].includes(rec.status) && <button type="button" className="btn" onClick={() => setAct({ key: 'reopen', label: 'Reopen' })}>Reopen</button>}
+            {more.length > 0 && <MenuButton label="More" items={more} align="left" />}
+          </div>
         </div>
-        <div className="row wrap" style={{ marginTop: 12 }}>
-          <span><span className="muted small">Amount</span> <b className="mono">{fmtMoney(rec.amount, rec.currency)}</b></span>
-          <span><span className="muted small">Probability</span> <b>{rec.probability}%{rec.prob_overridden ? ' ✎' : ''}</b></span>
-          <span><span className="muted small">Weighted</span> <b className="mono">{fmtMoney(rec.weighted_amount)}</b></span>
-          <span><span className="muted small">Forecast</span> <Badge v={rec.forecast_category} /></span>
-          <span><span className="muted small">Status</span> <Badge v={rec.status} /></span>
-          {rec.status === 'On hold' && <span className="muted small">Review by {fmtDate(rec.review_date)}</span>}
-          <div className="grow" />
-          {open && fwd.map((s) => <button key={s.code} className="btn primary sm" onClick={() => setDlg(s)}>Move to {s.name} ›</button>)}
-          {open && mgr && idx > 0 && <button className="btn sm" onClick={() => setDlg({ code: stages[Math.max(0, idx - 1)].code, name: stages[Math.max(0, idx - 1)].name, backwards: true })}>‹ Back one stage</button>}
-          {open && next.some((s) => s.code === 'S12') && <button className="btn sm danger" onClick={() => setDlg(next.find((s) => s.code === 'S12'))}>Mark lost</button>}
-          {open && next.some((s) => s.code === 'S13') && <button className="btn sm" onClick={() => setDlg(next.find((s) => s.code === 'S13'))}>Put on hold</button>}
-          {open && rec.stage === 'S10' && <button className="btn good sm" onClick={() => setDlg({ code: 'S11', name: 'Closed Won' })}>Mark won ✓</button>}
-          {rec.status === 'On hold' && <button className="btn primary sm" onClick={() => setAct({ key: 'resume', label: 'Resume from hold' })}>Resume</button>}
-          {['Won', 'Lost', 'Cancelled'].includes(rec.status) && <button className="btn sm" onClick={() => setAct({ key: 'reopen', label: 'Reopen' })}>Reopen</button>}
-          {open && <button className="btn sm" onClick={() => setAct({ key: 'set_probability', label: 'Override probability' })}>Probability…</button>}
-          {open && <button className="btn sm" onClick={() => setAct({ key: 'set_forecast_category', label: 'Forecast category' })}>Forecast…</button>}
-          {open && <button className="btn sm ghost danger" onClick={() => setAct({ key: 'cancel', label: 'Cancel opportunity', prompt: 'reason' })}>Cancel deal</button>}
-        </div>
-      </Card>
+      </section>
       {flags.length > 0 && <Alert kind="warn"><b>Risk indicators:</b> {flags.map((f) => f.label).join(' · ')}</Alert>}
       {open && rec._stage_checklist?.length > 0 && <Alert kind="info"><b>To leave “{stages[idx]?.name}” you still need:</b><ul>{rec._stage_checklist.map((c, i) => <li key={i}>{c}</li>)}</ul></Alert>}
-      {can('M28', 'U') && open && (
-        <div className="row wrap"><button className="btn sm" disabled={aiBusy} onClick={() => runAi('summary')}>✨ AI summary</button><button className="btn sm" disabled={aiBusy} onClick={() => runAi('next-actions')}>✨ Suggested next actions</button></div>
-      )}
-      {ai && <Alert kind="info"><div className="small muted">{ai.notice}</div>{ai.text && <p style={{ margin: '6px 0 0' }}>{ai.text}</p>}{ai.actions && <ul>{ai.actions.map((a, i) => <li key={i}><Badge v={a.priority} /> {a.action}</li>)}</ul>}</Alert>}
+      {ai && <Alert kind="info" icon="sparkle"><div className="small">{ai.notice}</div>{ai.text && <p style={{ margin: '6px 0 0' }}>{ai.text}</p>}{ai.actions && <ul>{ai.actions.map((a, i) => <li key={i}><Badge v={a.priority} /> {a.action}</li>)}</ul>}</Alert>}
       {dlg && <StageDialog rec={rec} target={dlg} onClose={() => setDlg(null)} onDone={reload} />}
       {act && <ActionDialog entity="opportunities" recordId={rec.id} action={act} onClose={() => setAct(null)} onDone={reload} />}
     </div>

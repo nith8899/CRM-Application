@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, openAuthed } from '../api';
 import { useAsync, useAuth, useToast } from '../state';
-import { Alert, Badge, Card, ErrorBox, Modal, PageHead, Spinner, Tabs } from '../components/ui';
+import { Alert, Badge, Card, ErrorBox, Modal, PageHead, Spinner, Tabs, Empty } from '../components/ui';
 import { EntityTable } from '../components/entity';
 import { fmtDateTime } from '../util';
 
@@ -80,7 +80,7 @@ export function AuditPage() {
         <div className="table-wrap"><table className="t"><thead><tr><th>When</th><th>User</th><th>Event</th><th>Record</th><th>Detail</th></tr></thead><tbody>
           {(data?.rows || []).map((r) => <><tr key={r.id} className="click" onClick={() => setOpen(open === r.id ? null : r.id)}><td className="nowrap">{fmtDateTime(r.ts)}</td><td>{r.user_name || 'system'}</td><td><Badge>{r.event}</Badge></td><td>{r.entity ? <>{r.entity}{r.record_id ? ` #${r.record_id}` : ''} <span className="muted">{r.record_label}</span></> : '—'}</td><td className="muted small">{(r.detail || '').slice(0, 90)}</td></tr>
             {open === r.id && <tr key={`${r.id}x`}><td colSpan={5} style={{ background: 'var(--surface-2)' }}><div className="small"><b>IP:</b> {r.ip || '—'} · <b>Source:</b> {r.data_source}</div>{r.detail && <div className="small">{r.detail}</div>}{r.changes && <pre className="small" style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{JSON.stringify(r.changes, null, 1)}</pre>}</td></tr>}</>)}</tbody></table>
-          {loading && <Spinner />}{!loading && (data?.rows || []).length === 0 && <div className="empty">No audit events match.</div>}</div>
+          {loading && <Spinner />}{!loading && (data?.rows || []).length === 0 && <Empty>No audit events match.</Empty>}</div>
         <div className="pager"><span>{data?.total ?? 0} events</span><div className="row"><button className="btn sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Prev</button><span>Page {page}</span><button className="btn sm" disabled={!data || page * 40 >= data.total} onClick={() => setPage(page + 1)}>Next ›</button></div></div>
       </div>
     </>
@@ -119,7 +119,7 @@ export function DataQualityPage() {
     <>
       <PageHead title="Data quality" sub="Data quality is the main adoption risk — review and resolve regularly (merge accounts from the account page)." />
       <div className="grid g4" style={{ marginBottom: 14 }}><K l="Accounts missing tax ID" v={data.accounts_missing_tax_id} /><K l="Contacts without email" v={data.contacts_without_email} /><K l="Open deals past close date" v={data.open_opps_past_close} /><K l="Active products without cost" v={data.products_missing_cost} /><K l="Open deals with inactive owner" v={data.inactive_owner_records} /></div>
-      <div className="grid g2"><Card title="Duplicate account names" pad={false}><table className="t"><tbody>{data.duplicate_account_names.map((d) => <tr key={d.name}><td>{d.name}</td><td className="num">{d.n}</td></tr>)}</tbody></table>{data.duplicate_account_names.length === 0 && <div className="empty small">None found</div>}</Card><Card title="Duplicate contact emails" pad={false}><table className="t"><tbody>{data.duplicate_contact_emails.map((d) => <tr key={d.email}><td>{d.email}</td><td className="num">{d.n}</td></tr>)}</tbody></table>{data.duplicate_contact_emails.length === 0 && <div className="empty small">None found</div>}</Card></div>
+      <div className="grid g2"><Card title="Duplicate account names" pad={false}><table className="t"><tbody>{data.duplicate_account_names.map((d) => <tr key={d.name}><td>{d.name}</td><td className="num">{d.n}</td></tr>)}</tbody></table>{data.duplicate_account_names.length === 0 && <Empty small>None found</Empty>}</Card><Card title="Duplicate contact emails" pad={false}><table className="t"><tbody>{data.duplicate_contact_emails.map((d) => <tr key={d.email}><td>{d.email}</td><td className="num">{d.n}</td></tr>)}</tbody></table>{data.duplicate_contact_emails.length === 0 && <Empty small>None found</Empty>}</Card></div>
     </>
   );
 }
@@ -139,7 +139,7 @@ export function IntegrationLogs() {
       <div className="card"><div className="toolbar">{['', 'Pending', 'Succeeded', 'Failed', 'Dead-letter', 'Resubmitted', 'Discarded'].map((s) => <button key={s} className={`chip ${status === s ? 'on' : ''}`} onClick={() => setStatus(s)}>{s || 'All'}</button>)}</div>
         <ErrorBox error={error} /><div className="table-wrap"><table className="t"><thead><tr><th>#</th><th>Integration</th><th>Direction</th><th>Record</th><th>Status</th><th className="num">Attempts</th><th>Error</th><th>When</th><th /></tr></thead><tbody>
           {(data || []).map((l) => <tr key={l.id}><td>{l.id}</td><td><b>{l.integration_code}</b></td><td>{l.direction}</td><td>{l.entity} #{l.record_id}</td><td><Badge v={l.status} /></td><td className="num">{l.attempts}</td><td className="muted small">{l.error}</td><td className="muted small">{fmtDateTime(l.updated_at)}</td><td className="right nowrap">{['Failed', 'Dead-letter'].includes(l.status) && <><button className="btn sm" onClick={() => op(l, 'resubmit')}>Resubmit</button> <button className="btn sm danger" onClick={() => op(l, 'discard')}>Discard</button></>}</td></tr>)}</tbody></table>
-          {loading && <Spinner />}{!loading && (data || []).length === 0 && <div className="empty">No messages.</div>}</div></div>
+          {loading && <Spinner />}{!loading && (data || []).length === 0 && <Empty>No messages.</Empty>}</div></div>
     </>
   );
 }

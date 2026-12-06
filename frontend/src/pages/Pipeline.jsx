@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useToast } from '../state';
 import { Badge, ErrorBox, Modal, PageHead, Spinner } from '../components/ui';
 import { fmtCompact, fmtDate, fmtMoney } from '../util';
+import { ViewSwitch } from './EntityPages';
 
 export default function Pipeline() {
   const [data, setData] = useState(null); const [err, setErr] = useState(null); const [mine, setMine] = useState(false); const [q, setQ] = useState(''); const [drag, setDrag] = useState(null); const [over, setOver] = useState(null); const [fail, setFail] = useState(null); const nav = useNavigate(); const toast = useToast();
@@ -19,10 +20,10 @@ export default function Pipeline() {
   const match = (d) => !q || `${d.name} ${d.account_name} ${d.number}`.toLowerCase().includes(q.toLowerCase());
   return (
     <>
-      <PageHead title="Pipeline board" sub={`${data.stages.reduce((a, s) => a + s.items.length, 0)} open opportunities · ${fmtCompact(total)} total. Drag a card to change its stage — governance rules still apply.`}>
+      <PageHead title="Opportunities" sub={`${data.stages.reduce((a, s) => a + s.items.length, 0)} open opportunities · ${fmtCompact(total)} total. Drag a card to change its stage — governance rules still apply.`}>
         <input type="search" placeholder="Filter deals…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 200 }} aria-label="Filter deals" />
-        <label className="row small"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> My deals</label>
-        <Link className="btn" to="/opportunities">List view</Link>
+        <label className="mine"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />My deals</label>
+        <ViewSwitch current="board" />
       </PageHead>
       <div className="kanban">
         {data.stages.map((s) => (

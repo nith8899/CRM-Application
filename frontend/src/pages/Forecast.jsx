@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api';
 import { useAsync, useAuth, useToast } from '../state';
-import { Badge, Card, ErrorBox, PageHead, Spinner } from '../components/ui';
+import { Badge, Card, ErrorBox, PageHead, Spinner, Empty } from '../components/ui';
 import { EntityTable, FormModal } from '../components/entity';
 import { fmtCompact, fmtDate, fmtMoney } from '../util';
 
@@ -33,13 +33,13 @@ export default function ForecastPage() {
             <Card title="By owner"><div style={{ height: 260 }}><ResponsiveContainer><BarChart data={data.by_owner}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="owner_name" tick={{ fontSize: 11 }} /><YAxis tickFormatter={fmtCompact} width={48} tick={{ fontSize: 12 }} /><Tooltip formatter={(v) => fmtMoney(v)} /><Legend /><Bar dataKey="commit" stackId="a" fill="#16a34a" name="Commit" /><Bar dataKey="best_case" stackId="a" fill="#f59e0b" name="Best case" /><Bar dataKey="pipeline" stackId="a" fill="#94a3b8" name="Pipeline" /></BarChart></ResponsiveContainer></div></Card>
             <Card title="Forecast submissions" pad={false}>
               <table className="t"><thead><tr><th>Owner</th><th className="num">Commit</th><th className="num">Best case</th><th className="num">System commit</th><th>Status</th></tr></thead><tbody>{data.submissions.map((s) => <tr key={s.id}><td><Link to={`/forecast_submissions/${s.id}`}>{s.owner_name}</Link></td><td className="num mono">{fmtMoney(s.commit_amount)}</td><td className="num mono">{fmtMoney(s.best_case_amount)}</td><td className="num mono muted">{fmtMoney(s.system_commit)}</td><td><Badge v={s.status} />{s.manager_adjustment ? <div className="small muted">adj {fmtMoney(s.manager_adjustment)}</div> : null}</td></tr>)}</tbody></table>
-              {data.submissions.length === 0 && <div className="empty small">No submissions for this period.</div>}
+              {data.submissions.length === 0 && <Empty small>No submissions for this period.</Empty>}
             </Card>
           </div>
           <Card title={`Open opportunities closing in ${period}`} pad={false}>
             <div className="table-wrap"><table className="t"><thead><tr><th>Opportunity</th><th>Account</th><th>Owner</th><th>Stage</th><th>Category</th><th className="num">Amount</th><th className="num">Prob</th><th>Close</th></tr></thead><tbody>
               {data.opportunities.map((o) => <tr key={o.id}><td><Link to={`/opportunities/${o.id}`}>{o.name}</Link></td><td>{o.account_name}</td><td>{o.owner_name}</td><td>{o.stage}</td><td><Badge v={o.forecast_category} /></td><td className="num mono">{fmtMoney(o.amount_base)}</td><td className="num">{o.probability}%</td><td>{fmtDate(o.close_date)}</td></tr>)}</tbody></table>
-              {data.opportunities.length === 0 && <div className="empty">No open opportunities with a close date in this period.</div>}</div>
+              {data.opportunities.length === 0 && <Empty>No open opportunities with a close date in this period.</Empty>}</div>
           </Card>
         </>
       )}

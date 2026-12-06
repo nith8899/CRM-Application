@@ -3,12 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, openAuthed, ApiError } from '../api';
 import { useAuth, useMeta, useToast, loadMeta } from '../state';
 import { fmtDate, fmtDateTime, fmtMoney, fmtPct } from '../util';
-import { Alert, Badge, ErrorBox, Modal, Spinner, useDebounced } from './ui';
+import { Alert, Badge, Empty, ErrorBox, MenuButton, Modal, Skeleton, Spinner, useDebounced } from './ui';
 import { FieldInput } from './fields';
 import { Icon } from './icons';
 
 // cells that read badly when wrapped: record numbers, people, dates, amounts, status pills
-const cellClass = (f) => [['money', 'int', 'decimal', 'pct'].includes(f.type) && 'num', (f.name === 'number' || /_no$|_number$|^code$/.test(f.name)) && 'nowrap mono-id', (['date', 'datetime', 'money', 'select'].includes(f.type) || (f.type === 'ref' && f.ref === 'users')) && 'nowrap'].filter(Boolean).join(' ');
+const cellClass = (f) => [['money', 'int', 'decimal', 'pct'].includes(f.type) && 'num', (f.name === 'number' || /_no$|_number$|^code$/.test(f.name)) && 'nowrap', (['date', 'datetime', 'money', 'select'].includes(f.type) || (f.type === 'ref' && f.ref === 'users')) && 'nowrap'].filter(Boolean).join(' ');
 
 // ------------------------------------------------------------------ value rendering
 export function renderValue(f, row, meta) {
@@ -32,76 +32,135 @@ export function renderValue(f, row, meta) {
 }
 
 // -------------------------------------------------------------------------- table
-export function EntityTable({ entity, filters = {}, columns, embedded, onNew, refreshKey, title, onRowClick, size = 25, hideToolbar, extraActions }) {
+const NUMERIC = ['money', 'int', 'decimal', 'pct'];
+const isIdField = (f) => f.name === 'number' || /_no$|_number$|^code$/.test(f.name);
+const csvCell = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+
+// Column order used by the reference: identifier, title, status, amount, then the rest.
+function orderColumns(meta, cols) {
+  const rank = (f) => (isIdField(f) ? 0 : f.name === meta.title ? 1 : f.name === meta.statusField ? 2 : f.type === 'money' ? 3 : 4);
+  return [...cols].sort((a, b) => rank(a) - rank(b));
+}
+
+export function EntityTable({ entity, filters = {}, columns, embedded, onNew, refreshKey, title, onRowClick, size: initialSize = 25, hideToolbar, extraActions, onTotal }) {
   const { meta, error } = useMeta(entity);
   const nav = useNavigate();
   const toast = useToast();
   const [q, setQ] = useState(''); const dq = useDebounced(q);
-  const [page, setPage] = useState(1); const [sort, setSort] = useState(null); const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1); const [sort, setSort] = useState(null); const [status, setStatus] = useState(''); const [size, setSize] = useState(initialSize);
   const [data, setData] = useState({ rows: [], total: 0 }); const [loading, setLoading] = useState(true); const [err, setErr] = useState(null);
   const [showImport, setShowImport] = useState(false); const [mine, setMine] = useState(false);
-  const fkey = JSON.stringify(filters);
+  const [showFilters, setShowFilters] = useState(false); const [extra, setExtra] = useState({}); const [sel, setSel] = useState(() => new Set());
+  const fkey = JSON.stringify(filters); const xkey = JSON.stringify(extra);
 
   const load = useCallback(() => {
     if (!meta) return; setLoading(true);
     const p = new URLSearchParams({ page, size });
     if (dq) p.set('q', dq); if (sort) { p.set('sort', sort.name); p.set('dir', sort.dir); } if (status && meta.statusField) p.set(`f_${meta.statusField}`, status); if (mine) p.set('mine', '1');
-    Object.entries(filters).forEach(([k, v]) => v !== undefined && v !== null && p.set(k.startsWith('f_') ? k : `f_${k}`, v));
-    api.get(`/e/${entity}?${p}`).then((d) => { setData(d); setErr(null); }).catch(setErr).finally(() => setLoading(false));
-  }, [meta, entity, page, dq, sort, status, mine, fkey, size, refreshKey]); // eslint-disable-line
+    Object.entries({ ...filters, ...extra }).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && p.set(k.startsWith('f_') ? k : `f_${k}`, v));
+    api.get(`/e/${entity}?${p}`).then((d) => { setData(d); setErr(null); onTotal && onTotal(d.total); }).catch(setErr).finally(() => setLoading(false));
+  }, [meta, entity, page, dq, sort, status, mine, fkey, xkey, size, refreshKey]); // eslint-disable-line
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setPage(1); }, [dq, status, entity, fkey, mine]);
+  useEffect(() => { setPage(1); setSel(new Set()); }, [dq, status, entity, fkey, xkey, mine, size]);
 
   if (error) return <ErrorBox error={error} />;
-  if (!meta) return <Spinner />;
-  const cols = (columns ? columns.map((n) => meta.fields.find((f) => f.name === n)).filter(Boolean) : meta.fields.filter((f) => f.list)).slice(0, embedded ? 6 : 9);
+  if (!meta) return <div className="card tray list-card"><div className="card-b"><Skeleton /></div></div>;
+  const baseCols = columns ? columns.map((n) => meta.fields.find((f) => f.name === n)).filter(Boolean) : meta.fields.filter((f) => f.list);
+  const cols = (columns ? baseCols : orderColumns(meta, baseCols)).slice(0, embedded ? 6 : 7); // 7 fits a 1440px laptop without sideways scrolling
   const statusField = meta.statusField && meta.fields.find((f) => f.name === meta.statusField);
+  const filterFields = meta.fields.filter((f) => f.type === 'select' && f.options && f.name !== meta.statusField && !f.hide && (f.list || f.filter)).slice(0, 4);
   const pages = Math.max(1, Math.ceil(data.total / size));
   const click = (r) => (onRowClick ? onRowClick(r) : nav(`/${entity}/${r.id}`));
+  const maxMoney = Object.fromEntries(cols.filter((f) => f.type === 'money').map((f) => [f.name, Math.max(1, ...data.rows.map((r) => Math.abs(Number(r[f.name]) || 0)))]));
+  const selectable = !embedded && !onRowClick;
+  const allOn = data.rows.length > 0 && data.rows.every((r) => sel.has(r.id));
+  const toggle = (id) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const exportSelected = () => {
+    const rows = data.rows.filter((r) => sel.has(r.id));
+    const text = [cols.map((f) => csvCell(f.label)).join(','), ...rows.map((r) => cols.map((f) => csvCell(r[`${f.name}__label`] ?? r[f.name])).join(','))].join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = `${entity}-selected.csv`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  const first = data.total ? (page - 1) * size + 1 : 0; const last = Math.min(page * size, data.total);
+  const idCol = cols.find(isIdField);
+  const dataItems = [meta.perms.X && { label: 'Export CSV', icon: 'download', hint: 'All records matching the current filters', onClick: () => openAuthed(`/e/${entity}/export.csv`, `${entity}.csv`).catch((e) => toast(e.message, 'error')) },
+    meta.perms.I && !meta.system && { label: 'Import CSV', icon: 'upload', hint: 'Validate and load records from a file', onClick: () => setShowImport(true) }].filter(Boolean);
+  const activeFilters = Object.values(extra).filter(Boolean).length;
 
   return (
-    <div className={embedded ? '' : 'card'}>
+    <div className={`card tray list-card${embedded ? ' embedded-list' : ''}`}>
       {!hideToolbar && (
-        <div className="toolbar">
-          {title && <h3 style={{ marginRight: 8 }}>{title}</h3>}
-          <input type="search" placeholder={`Search ${meta.plural.toLowerCase()}…`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+        <div className="list-toolbar">
+          {title && <h3 className="list-title">{title}</h3>}
+          <div className="search-field"><Icon name="search" size={16} /><input type="search" placeholder={`Search ${meta.plural.toLowerCase()}…`} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Search ${meta.plural.toLowerCase()}`} /></div>
           {statusField && statusField.options && !embedded && (
-            <div className="row wrap gap-sm">
-              <button className={`chip ${!status ? 'on' : ''}`} onClick={() => setStatus('')}>All</button>
-              {statusField.options.slice(0, 7).map((o) => <button key={o} className={`chip ${status === o ? 'on' : ''}`} onClick={() => setStatus(status === o ? '' : o)}>{o}</button>)}
+            <div className="row wrap gap-sm status-chips" role="group" aria-label="Filter by status">
+              <button className={`chip ${!status ? 'on' : ''}`} aria-pressed={!status} onClick={() => setStatus('')}>All</button>
+              {statusField.options.slice(0, 7).map((o) => <button key={o} className={`chip ${status === o ? 'on' : ''}`} aria-pressed={status === o} onClick={() => setStatus(status === o ? '' : o)}>{o}</button>)}
             </div>
           )}
-          {meta.hasOwner && !embedded && <label className="row small"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Mine only</label>}
+          {!embedded && filterFields.length > 0 && <button className={`btn sm ghost${showFilters || activeFilters ? ' on' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}><Icon name="filter" size={16} />Filter{activeFilters ? ` (${activeFilters})` : ''}</button>}
+          {meta.hasOwner && !embedded && <label className="mine"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Mine only</label>}
           <div className="grow" />
           {extraActions}
-          {meta.perms.X && !embedded && <button className="btn sm" onClick={() => openAuthed(`/e/${entity}/export.csv`, `${entity}.csv`).catch((e) => toast(e.message, 'error'))}>Export CSV</button>}
-          {meta.perms.I && !meta.system && !embedded && <button className="btn sm" onClick={() => setShowImport(true)}>Import</button>}
-          {onNew && meta.perms.C && !meta.system && <button className="btn primary sm" onClick={onNew}><Icon name="plus" size={15} />New {meta.label.toLowerCase()}</button>}
+          {!embedded && dataItems.length > 0 && <MenuButton className="btn ghost sm" icon="download" label="Data" items={dataItems} />}
+          {embedded && onNew && meta.perms.C && !meta.system && <button className="btn sm" onClick={onNew}><Icon name="plus" size={16} />Add {meta.label.toLowerCase()}</button>}
+        </div>
+      )}
+      {showFilters && !embedded && (
+        <div className="filter-row">
+          {filterFields.map((f) => <label key={f.name} className="f">{f.label}<select value={extra[f.name] || ''} onChange={(e) => setExtra((x) => ({ ...x, [f.name]: e.target.value }))}><option value="">Any</option>{f.options.map((o) => <option key={o} value={o}>{(f.picklist && meta.labels?.[`${f.picklist}:${o}`]) || o}</option>)}</select></label>)}
+          {activeFilters > 0 && <button className="btn sm ghost" onClick={() => setExtra({})}>Clear filters</button>}
         </div>
       )}
       <ErrorBox error={err} />
-      <div className="table-wrap">
-        <table className="t">
-          <thead><tr>{cols.map((f) => <th key={f.name} className={`sortable ${['money', 'int', 'decimal', 'pct'].includes(f.type) ? 'num' : ''}`} onClick={() => setSort(sort && sort.name === f.name ? { name: f.name, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { name: f.name, dir: 'asc' })} aria-sort={sort && sort.name === f.name ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}><span className="th-in">{f.label}<Icon name={sort && sort.name === f.name ? (sort.dir === 'asc' ? 'chevronUp' : 'chevronDown') : 'sort'} size={13} className={`sort-ico ${sort && sort.name === f.name ? 'on' : ''}`} /></span></th>)}</tr></thead>
-          <tbody>
-            {data.rows.map((r) => (
-              <tr key={r.id} className="click" tabIndex={0} onClick={() => click(r)} onKeyDown={(e) => e.key === 'Enter' && click(r)}>
-                {cols.map((f) => <td key={f.name} className={cellClass(f)}>{renderValue(f, r, meta)}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!loading && data.rows.length === 0 && <div className="empty"><Icon name="search" size={26} className="empty-ico" /><div>No {meta.plural.toLowerCase()} found{q || status ? ' for the current filters' : ''}.</div></div>}
-        {loading && data.rows.length === 0 && <Spinner />}
-      </div>
-      <div className="pager">
-        <span>{data.total} record{data.total === 1 ? '' : 's'}</span>
-        <div className="row">
-          <button className="btn sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Prev</button>
-          <span>Page {page} / {pages}</span>
-          <button className="btn sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next ›</button>
+      <div className="card-b flush list-body">
+        <div className="table-wrap">
+          <table className={`t list stack-sm${selectable ? ' has-sel' : ''}`}>
+            <thead><tr>
+              {selectable && <th className="sel"><input type="checkbox" aria-label="Select all on this page" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(data.rows.map((r) => r.id)))} /></th>}
+              {cols.map((f) => {
+                const on = sort && sort.name === f.name;
+                return <th key={f.name} className={`sortable${NUMERIC.includes(f.type) ? ' num' : ''}`} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <button type="button" className="th-sort" onClick={() => setSort(on ? { name: f.name, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { name: f.name, dir: 'asc' })}>{f.label}<Icon name={on ? (sort.dir === 'asc' ? 'chevronUp' : 'chevronDown') : 'sort'} size={14} /></button>
+                </th>;
+              })}
+            </tr></thead>
+            <tbody>
+              {data.rows.map((r) => (
+                <tr key={r.id} className={`click${sel.has(r.id) ? ' selected' : ''}`} tabIndex={0} onClick={() => click(r)} onKeyDown={(e) => e.key === 'Enter' && click(r)}>
+                  {selectable && <td className="sel" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.number || r[meta.title] || r.id}`} checked={sel.has(r.id)} onChange={() => toggle(r.id)} /></td>}
+                  {cols.map((f) => {
+                    const label = f.label;
+                    if (f.name === meta.title && f.type !== 'ref') { const v = r[f.name]; return <td key={f.name} data-label={label} className="cell-title" title={v ? String(v) : undefined}>{v == null || v === '' ? <span className="muted">—</span> : String(v)}</td>; }
+                    if (f.type === 'money') return <td key={f.name} data-label={label} className="num nowrap">{renderValue(f, r, meta)}{r[f.name] != null && !r[`${f.name}__masked`] && <span className="vbar" aria-hidden><i style={{ width: `${Math.round((Math.abs(Number(r[f.name])) / maxMoney[f.name]) * 100)}%` }} /></span>}</td>;
+                    { const tip = r[`${f.name}__label`] ?? r[f.name]; return <td key={f.name} data-label={label} className={cellClass(f)} title={tip != null && typeof tip !== 'object' ? String(tip) : undefined}>{renderValue(f, r, meta)}</td>; }
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!loading && data.rows.length === 0 && <Empty icon="search" title={`No ${meta.plural.toLowerCase()} found`}>{q || status || activeFilters || mine ? 'Try clearing the search or filters.' : embedded ? 'Nothing has been added yet.' : 'Records you create or import appear here.'}</Empty>}
+          {loading && data.rows.length === 0 && <Skeleton rows={5} />}
+        </div>
+        <div className="pager">
+          <div className="row">
+            {!embedded && <label className="row">Showing<select aria-label="Rows per page" value={size} onChange={(e) => setSize(Number(e.target.value))}>{[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}</select>per page</label>}
+            <span>{first} – {last} of {data.total}{idCol && data.rows.length > 1 && <span className="hide-sm"> · {data.rows[0][idCol.name]} – {data.rows[data.rows.length - 1][idCol.name]}</span>}</span>
+          </div>
+          {pages > 1 && <div className="row">
+            <button className="iconbtn" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><Icon name="chevronLeft" size={16} /></button>
+            <span>Page {page} of {pages}</span>
+            <button className="iconbtn" aria-label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)}><Icon name="chevronRight" size={16} /></button>
+          </div>}
         </div>
       </div>
+      {sel.size > 0 && (
+        <div className="bulk-bar" role="region" aria-label="Bulk actions">
+          <span className="sel-count">{sel.size} selected <span>of {data.total}</span></span>
+          <button className="btn sm" onClick={exportSelected}><Icon name="download" size={16} />Export selected</button>
+          <button className="iconbtn ghost" aria-label="Clear selection" onClick={() => setSel(new Set())}><Icon name="x" size={16} /></button>
+        </div>
+      )}
       {showImport && <ImportModal entity={entity} meta={meta} onClose={() => { setShowImport(false); load(); }} />}
     </div>
   );
@@ -273,7 +332,7 @@ export function DocumentsPanel({ entity, recordId, canUpload }) {
       <table className="t"><thead><tr><th>File</th><th>Category</th><th>Version</th><th>Uploaded</th><th /></tr></thead>
         <tbody>{docs.map((d) => <tr key={d.id}><td><b>{d.title}</b><div className="muted small">{(d.size / 1024).toFixed(1)} KB · {d.confidentiality}{d.status !== 'Active' ? ` · ${d.status}` : ''}</div></td><td>{d.category}</td><td>v{d.version_no}</td><td>{d.uploaded_by_name}<div className="muted small">{fmtDateTime(d.uploaded_at)}</div></td>
           <td className="right nowrap"><button className="btn sm" onClick={() => openAuthed(`/documents/${d.id}/download`, d.filename).catch((e) => toast(e.message, 'error'))}>Download</button>{canUpload && file && d.status === 'Active' && <button className="btn sm" onClick={() => upload(d.id)}>New version</button>}</td></tr>)}</tbody></table>
-      {docs.length === 0 && <div className="empty">No documents attached.</div>}
+      {docs.length === 0 && <Empty>No documents attached.</Empty>}
     </div>
   );
 }
@@ -291,7 +350,7 @@ export function HistoryPanel({ entity, recordId }) {
           {r.changes && Object.entries(r.changes).filter(([k]) => !['modified_at', 'version', 'modified_by'].includes(k)).map(([k, [o, n]]) => <div key={k} className="small"><span className="muted">{k}:</span> {o == null ? '∅' : String(o).slice(0, 60)} → <b>{n == null ? '∅' : String(n).slice(0, 60)}</b></div>)}
         </li>
       ))}
-      {rows.length === 0 && <div className="empty">No history yet.</div>}
+      {rows.length === 0 && <Empty>No history yet.</Empty>}
     </ul>
   );
 }
@@ -310,7 +369,7 @@ export function SharePanel({ entity, recordId }) {
         <button className="btn primary" style={{ marginTop: 18 }} disabled={!user} onClick={add}>Share</button></div>
       <table className="t"><thead><tr><th>Shared with</th><th>Access</th><th>Expires</th><th /></tr></thead>
         <tbody>{rows.map((s) => <tr key={s.id}><td>{s.user_name || s.team_name || `Partner #${s.partner_id}`}</td><td>{s.access}</td><td>{fmtDate(s.expires_at)}</td><td className="right"><button className="btn sm danger" onClick={() => api.del(`/e/${entity}/${recordId}/shares/${s.id}`).then(load)}>Revoke</button></td></tr>)}</tbody></table>
-      {rows.length === 0 && <div className="empty">Not shared with anyone.</div>}
+      {rows.length === 0 && <Empty>Not shared with anyone.</Empty>}
     </div>
   );
 }

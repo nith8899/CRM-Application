@@ -1,0 +1,17 @@
+/* Small additions on top of the reference component styles (styles.css). */
+.icon { flex-shrink: 0; }
+.spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ndot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: 0 0 auto; background: transparent; }
+.ndot.on { background: var(--action-primary); }
+.ok-ico { color: var(--status-good-fg); vertical-align: middle; }
+.alert-ic { margin-top: 2px; }
+.spin-ic { animation: spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spin-ic { animation: none; } }
+/* Reference issue 4: keep KPI comparison hints on one line beside the sparkline. */
+.stat-cmp span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Reference issue 2: keep list tables inside a laptop-width panel; long values ellipsize with a tooltip. */
+@media (min-width: 768px) {
+  table.t.list td { max-width: 164px; overflow: hidden; text-overflow: ellipsis; }
+  table.t.list td.cell-title { max-width: 240px; }
+}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAsync, useAuth, useToast } from '../state';
-import { Alert, Badge, Card, ErrorBox, PageHead, Spinner, Tabs } from '../components/ui';
+import { Alert, Badge, Card, ErrorBox, PageHead, Spinner, Tabs, Empty } from '../components/ui';
 import { EntityTable, FormModal } from '../components/entity';
 import { FieldInput } from '../components/fields';
 import { fmtDate, fmtDateTime } from '../util';
@@ -60,7 +60,7 @@ export function MyWorkPage() {
             <table className="t"><tbody>{rows.map((t) => <tr key={t.id}><td style={{ width: 40 }}><input type="checkbox" aria-label={`Complete ${t.subject}`} onChange={() => complete(t)} /></td><td><Link to={`/tasks/${t.id}`}>{t.subject}</Link>{t.related_label && <div className="muted small">{t.related_label}</div>}{t.auto_generated && <span className="badge info" style={{ marginLeft: 6 }}>auto</span>}</td><td><Badge v={t.priority} /></td><td><Badge v={t.status} /></td><td className={name === 'Overdue' ? 'err nowrap' : 'nowrap'}>{fmtDateTime(t.due_at)}</td><td>{t.escalation_status !== 'None' && <Badge v="High">{t.escalation_status}</Badge>}</td></tr>)}</tbody></table>
           </Card>
         ))}
-        {!loading && open.length === 0 && <div className="empty">You have no open tasks.</div>}
+        {!loading && open.length === 0 && <Empty icon="check" title="You have no open tasks">New tasks and auto-generated follow-ups will appear here.</Empty>}
       </div>
       {show && <FormModal entity="tasks" onClose={() => setShow(false)} onSaved={() => setKey((k) => k + 1)} />}
     </>

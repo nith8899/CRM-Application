@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth, useAsync, useToast } from '../state';
-import { Alert, Badge, Card, ErrorBox, KV, Modal, PageHead, Spinner, Tabs } from '../components/ui';
+import { Alert, Badge, Card, ErrorBox, KV, Modal, PageHead, Spinner, Tabs, Empty } from '../components/ui';
 import { FieldInput } from '../components/fields';
 import { fmtDateTime, fmtMoney } from '../util';
 
@@ -29,7 +29,7 @@ export function ApprovalsPage() {
             <td className="mono">{r.number}</td><td>{TYPE[r.process_type] || r.process_type}</td><td>{r.record_label}</td><td>{r.submitter_name}</td><td className="num">{r.amount != null ? fmtMoney(r.amount, r.currency) : '—'}</td>
             <td>{(r.steps || []).map((s) => <span key={s.id} title={`${s.label}: ${s.status}`} className={`badge ${s.status === 'Approved' ? 'good' : s.status === 'Pending' ? 'warn' : s.status === 'Rejected' ? 'bad' : ''}`} style={{ marginRight: 3 }}>{s.seq}</span>)}</td>
             <td><Badge v={r.status} /></td><td className="muted small">{fmtDateTime(r.submitted_at)}</td></tr>))}</tbody></table>
-        {loading && <Spinner />}{!loading && (data?.rows || []).length === 0 && <div className="empty">{view === 'pending' ? 'Nothing is waiting for your approval.' : 'No requests.'}</div>}</div></div>
+        {loading && <Spinner />}{!loading && (data?.rows || []).length === 0 && <Empty icon="approve" title={view === 'pending' ? 'Nothing is waiting for you' : 'No requests'}>{view === 'pending' ? 'Requests that need your decision will show up here.' : 'Nothing matches this view.'}</Empty>}</div></div>
     </>
   );
 }

@@ -41,12 +41,23 @@ router.get('/dashboard', wrap(async (req, res) => {
     W.closing_soon = await q(`SELECT t.id, t.name, t.amount_base, t.close_date, t.stage FROM opportunities t WHERE t.is_deleted=false AND t.status='Open' AND t.close_date BETWEEN current_date AND current_date + 30 ${S} ORDER BY t.close_date LIMIT 6`, p);
     const stalledSql = `SELECT t.id, t.name, t.stage, COALESCE(t.last_activity_at, t.created_at) last_activity FROM opportunities t JOIN stage_definitions sd ON sd.code=t.stage AND sd.pipeline='Standard' WHERE t.is_deleted=false AND t.status='Open' AND sd.inactivity_days IS NOT NULL AND COALESCE(t.last_activity_at, t.created_at) < now() - (sd.inactivity_days || ' days')::interval ${S} ORDER BY 4 LIMIT 6`;
     W.stalled = await q(stalledSql, p);
-    W.monthly_won = await q(`SELECT to_char(date_trunc('month', closed_at),'YYYY-MM') AS month, COALESCE(sum(amount_base),0)::float won FROM opportunities t WHERE t.is_deleted=false AND t.status='Won' AND closed_at > now() - interval '6 months' ${S} GROUP BY 1 ORDER BY 1`, p);
+    // 12 calendar months (oldest first) of closed-won value and new pipeline created, for the performance chart.
+    W.monthly = await q(`WITH m AS (SELECT generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') AS m)
+      SELECT to_char(m.m,'YYYY-MM') AS month,
+        COALESCE((SELECT sum(amount_base) FROM opportunities t WHERE t.is_deleted=false AND t.status='Won' AND date_trunc('month', t.closed_at)=m.m ${S}),0)::float won,
+        COALESCE((SELECT count(*) FROM opportunities t WHERE t.is_deleted=false AND t.status='Won' AND date_trunc('month', t.closed_at)=m.m ${S}),0)::int won_n,
+        COALESCE((SELECT sum(amount_base) FROM opportunities t WHERE t.is_deleted=false AND date_trunc('month', t.created_at)=m.m ${S}),0)::float created,
+        COALESCE((SELECT count(*) FROM opportunities t WHERE t.is_deleted=false AND date_trunc('month', t.created_at)=m.m ${S}),0)::int created_n
+      FROM m ORDER BY m.m`, p);
+    W.monthly_won = W.monthly.slice(-6).filter((r) => r.won > 0).map((r) => ({ month: r.month, won: r.won }));
+    const prev = await first(`SELECT COALESCE(sum(amount_base),0)::float won FROM opportunities t WHERE t.is_deleted=false AND t.status='Won' AND closed_at::date >= ('${qStart()}'::date - interval '3 months') AND closed_at::date < '${qStart()}' ${S}`, p);
+    W.kpis.won_prev_q = prev.won;
   }
   if (A.can(ctx, 'M13', 'V')) {
     const p = []; const sc = await A.scopeClause('quotations', ctx, p, 'V', 'q'); const S = sc ? ' AND ' + sc : '';
     W.expiring_quotes = await q(`SELECT q.id, q.number, v.valid_until, v.grand_total, v.currency FROM quotations q JOIN quotation_versions v ON v.quotation_id=q.id AND v.version_no=q.current_version_no WHERE q.is_deleted=false AND v.status IN ('Approved','Sent') AND v.valid_until BETWEEN current_date AND current_date + 14 ${S} ORDER BY v.valid_until LIMIT 6`, p);
     W.quote_status = await q(`SELECT q.status, count(*)::int n FROM quotations q WHERE q.is_deleted=false ${S} GROUP BY 1 ORDER BY 2 DESC`, p);
+    W.latest_quotes = await q(`SELECT q.id, q.number, q.status, q.currency, q.grand_total::float grand_total, q.modified_at, o.name opportunity, a.legal_name account FROM quotations q LEFT JOIN opportunities o ON o.id=q.opportunity_id LEFT JOIN accounts a ON a.id=q.account_id WHERE q.is_deleted=false ${S} ORDER BY q.modified_at DESC LIMIT 8`, p);
   }
   if (A.can(ctx, 'M02', 'V')) {
     const p = []; const sc = await A.scopeClause('leads', ctx, p, 'V', 't'); const S = sc ? ' AND ' + sc : '';

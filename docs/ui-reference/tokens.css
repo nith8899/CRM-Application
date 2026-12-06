@@ -1,4 +1,5 @@
-/* Design tokens captured from https://crm-admin-portal-web.vercel.app/ (reference UI). */
+/* Design tokens captured from the reference UI https://crm-admin-portal-web.vercel.app/ — see README.md. */
+
 :root {
   --blue-10: #eff6ff;
   --blue-20: #dbeafe;
@@ -147,6 +148,7 @@
   --krama-cell: 22px;
   --krama-band: #ffffff0b;
   --krama-pin: #0f766e47;
+  color-scheme: light;
   --bg-canvas: var(--paper-1);
   --bg-app: var(--paper-0);
   --bg-surface: var(--paper-0);
@@ -222,6 +224,7 @@
   --viz-track: #2563eb0f;
   --viz-accent: var(--teal-70);
   --viz-axis: var(--paper-8);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%234A5564' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
   --hero-bg: var(--blue-70);
   --hero-bg-hover: var(--blue-80);
   --hero-fg: #fff;
@@ -234,6 +237,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg-canvas: #070e18;
   --bg-app: var(--ink-950);
   --bg-surface: var(--ink-900);
@@ -304,6 +308,7 @@
   --viz-track: #ffffff0d;
   --viz-accent: var(--teal-70);
   --viz-axis: var(--ink-300);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23A7B3C2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
   --hero-bg: var(--blue-80);
   --hero-bg-hover: var(--blue-90);
   --hero-fg: #fff;
@@ -319,7 +324,9 @@
   --shadow-64: 0 24px 56px #0009;
 }
 
-:root:not([data-theme="light"]) {
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  color-scheme: dark;
   --bg-canvas: #070e18;
   --bg-app: var(--ink-950);
   --bg-surface: var(--ink-900);
@@ -390,6 +397,7 @@
   --viz-track: #ffffff0d;
   --viz-accent: var(--teal-70);
   --viz-axis: var(--ink-300);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23A7B3C2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
   --hero-bg: var(--blue-80);
   --hero-bg-hover: var(--blue-90);
   --hero-fg: #fff;
@@ -403,6 +411,7 @@
   --shadow-4: 0 2px 6px #00000059;
   --shadow-16: 0 8px 20px #00000073;
   --shadow-64: 0 24px 56px #0009;
+}
 }
 
 :root {
@@ -435,8 +444,10 @@
   --warn: var(--status-warn-fg);
 }
 
-:root {
+@media (prefers-reduced-motion: reduce) {
+  :root {
   --dur-fast: 0s;
   --dur-normal: 0s;
   --dur-slow: 0s;
+}
 }
